@@ -17,6 +17,7 @@ type Config struct {
 	TrustedProxies  []*net.IPNet
 	TrustedProxyIPs []net.IP
 	AppBaseURL      string // scheme://host for same-origin checks
+	FrontendDist    string // Vite build output; empty disables static/SPA serving
 }
 
 func Load() Config {
@@ -28,8 +29,14 @@ func Load() Config {
 		IPHMACKey:   []byte(env("IP_HMAC_KEY", "dev-ip-hmac-key-change-in-production")),
 		AppBaseURL:  env("APP_BASE_URL", "http://localhost:8080"),
 	}
-	c.TrustedProxies, c.TrustedProxyIPs = parseTrusted(env("TRUSTED_PROXIES", "127.0.0.1,::1"))
+	c.TrustedProxies, c.TrustedProxyIPs = ParseTrusted(env("TRUSTED_PROXIES", "127.0.0.1,::1"))
+	c.FrontendDist = env("FRONTEND_DIST", "")
 	return c
+}
+
+// ParseTrusted splits TRUSTED_PROXIES-style config into CIDR nets and host IPs.
+func ParseTrusted(s string) ([]*net.IPNet, []net.IP) {
+	return parseTrusted(s)
 }
 
 func env(k, def string) string {

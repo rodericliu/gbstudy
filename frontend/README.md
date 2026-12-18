@@ -2,6 +2,14 @@
 
 React + Vite + TypeScript。开发时将 `/api` 代理到后端（默认 `http://127.0.0.1:3001`，可用环境变量 `VITE_API_PROXY_TARGET` 覆盖）。
 
+与 Go 后端（默认 `:8080`）联调时，建议：
+
+```bash
+VITE_API_PROXY_TARGET=http://127.0.0.1:8080 npm run dev
+```
+
+并在后端设置 `APP_BASE_URL` 为 Vite 页面来源（例如 `http://localhost:5173`），以满足 API 同源校验。生产式联调可改为构建前端后由 Go 设置 `FRONTEND_DIST` 单端口提供，见 `backend/README.md`。
+
 ## 脚本
 
 | 命令 | 说明 |
