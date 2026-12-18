@@ -50,23 +50,25 @@ export function DashboardPage() {
     void loadLinks()
   }, [loadLinks])
 
+  const loadStatsFor = useCallback(async (id: string) => {
+    setStatsLoading(true)
+    try {
+      const res = await api.linkStats(id)
+      setStatsData(normalizeDailyStats(res.daily))
+    } catch {
+      setStatsData(normalizeDailyStats([]))
+    } finally {
+      setStatsLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     if (!selectedId) {
       setStatsData(normalizeDailyStats([]))
       return
     }
-    void (async () => {
-      setStatsLoading(true)
-      try {
-        const res = await api.linkStats(selectedId)
-        setStatsData(normalizeDailyStats(res.daily))
-      } catch {
-        setStatsData(normalizeDailyStats([]))
-      } finally {
-        setStatsLoading(false)
-      }
-    })()
-  }, [selectedId])
+    void loadStatsFor(selectedId)
+  }, [selectedId, loadStatsFor])
 
   async function onCreate(e: FormEvent) {
     e.preventDefault()
@@ -202,7 +204,13 @@ export function DashboardPage() {
                   <tr
                     key={link.id}
                     className={selectedId === link.id ? 'row-selected' : ''}
-                    onClick={() => setSelectedId(link.id)}
+                    onClick={() => {
+                      if (selectedId === link.id) {
+                        void loadStatsFor(link.id)
+                      } else {
+                        setSelectedId(link.id)
+                      }
+                    }}
                   >
                     <td>
                       <a

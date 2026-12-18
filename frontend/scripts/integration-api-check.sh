@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 真实后端 API 联调记录（非 mock）。需 backend :8080 与 APP_BASE_URL 一致。
 set -euo pipefail
-ORIGIN="${INTEGRATION_ORIGIN:-http://localhost:5173}"
+ORIGIN="${INTEGRATION_ORIGIN:-http://127.0.0.1:5173}"
 API="${INTEGRATION_API:-http://127.0.0.1:8080}"
 ORIGIN_H=(-H "Origin: $ORIGIN" -H "Content-Type: application/json")
 USER_JAR=$(mktemp)
@@ -34,13 +34,14 @@ log "=== 4. GET /api/auth/me ==="
 R=$(curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -b "$USER_JAR" "$API/api/auth/me")
 log "$R"
 
-log "=== 5. 创建自定义 slug myLink-abc1 ==="
-R=$(req POST /api/links "$USER_JAR" '{"url":"https://example.com/target","slug":"myLink-abc1"}')
+UNIQ_SLUG="myLink-$(date +%s)"
+log "=== 5. 创建自定义 slug $UNIQ_SLUG ==="
+R=$(req POST /api/links "$USER_JAR" "{\"url\":\"https://example.com/target\",\"slug\":\"$UNIQ_SLUG\"}")
 log "$R"
 LINK_ID=$(echo "$R" | head -n1 | python3 -c "import sys,json; print(json.load(sys.stdin).get('id',''))" 2>/dev/null || true)
 
 log "=== 6. slug 占用 slug_taken ==="
-R=$(req POST /api/links "$USER_JAR" '{"url":"https://example.com/other","slug":"myLink-abc1"}')
+R=$(req POST /api/links "$USER_JAR" "{\"url\":\"https://example.com/other\",\"slug\":\"$UNIQ_SLUG\"}")
 log "$R"
 
 log "=== 7. 保留 slug admin → slug_reserved ==="
@@ -63,8 +64,12 @@ log "=== 11. 列表 GET /api/links ==="
 R=$(curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -b "$USER_JAR" "$API/api/links")
 log "$R"
 
-log "=== 12. 访问短链产生点击 ==="
-curl -sS -o /dev/null -w "redirect HTTP:%{http_code}\n" -L "$API/myLink-abc1" | head -1
+log "=== 12. 访问短链产生点击（不跟随跳转，记录短链响应） ==="
+REDIR=$(curl -sS -D - -o /dev/null --max-redirs 0 "$API/$UNIQ_SLUG" || true)
+log "$REDIR"
+REDIR_STATUS=$(echo "$REDIR" | awk 'toupper($1) ~ /^HTTP/ {print $2; exit}')
+REDIR_LOC=$(echo "$REDIR" | awk 'tolower($0) ~ /^location:/ {sub(/\r$/,""); print substr($0,index($0,":")+2); exit}')
+log "shortlink_status=${REDIR_STATUS:-?} location=${REDIR_LOC:-}"
 
 log "=== 13. 统计 GET /api/links/$LINK_ID/stats ==="
 R=$(curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -b "$USER_JAR" "$API/api/links/$LINK_ID/stats")
@@ -93,7 +98,8 @@ if [[ -f "$ADMIN_PW_FILE" ]]; then
   # create link for disable test if needed
   log "=== 18. 普通用户再建链供禁用测试 ==="
   req POST /api/auth/login "$USER_JAR" "{\"email\":\"$EMAIL\",\"password\":\"$PASS\"}" >/dev/null
-  R=$(req POST /api/links "$USER_JAR" '{"url":"https://example.com/disable-me","slug":"disableTest1"}')
+  DIS_SLUG="disableTest-$(date +%s)"
+  R=$(req POST /api/links "$USER_JAR" "{\"url\":\"https://example.com/disable-me\",\"slug\":\"$DIS_SLUG\"}")
   DISABLE_ID=$(echo "$R" | head -n1 | python3 -c "import sys,json; print(json.load(sys.stdin).get('id',''))")
   req POST /api/auth/login "$ADMIN_JAR" "{\"email\":\"rodericliu@gmail.com\",\"password\":\"$ADMIN_PASS\"}" >/dev/null
   log "=== 19. 禁用 $DISABLE_ID ==="
