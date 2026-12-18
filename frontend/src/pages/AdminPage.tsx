@@ -69,7 +69,7 @@ export function AdminPage() {
                 <tr>
                   <th>短链</th>
                   <th>目标 URL</th>
-                  <th>所属用户</th>
+                  <th>链接 ID</th>
                   <th>状态</th>
                   <th>操作</th>
                 </tr>
@@ -85,7 +85,7 @@ export function AdminPage() {
                     <td className="cell-url" title={link.original_url}>
                       {link.original_url}
                     </td>
-                    <td>{link.owner_email ?? '—'}</td>
+                    <td>{link.id}</td>
                     <td>
                       <span className={`badge badge-${link.status}`}>{linkStatusLabel(link)}</span>
                     </td>

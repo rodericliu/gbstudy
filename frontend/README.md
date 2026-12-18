@@ -7,7 +7,7 @@ React + Vite + TypeScript。开发时将 `/api` 代理到后端（默认 `http:/
 | 命令 | 说明 |
 |------|------|
 | `npm run dev` | 开发服务器 |
-| `npm run mock-api` | 本地 Mock API（截图与无后端联调） |
+| `npm run mock-api` | 本地 Mock API（形状与 `backend/API.md` 一致） |
 | `npm run typecheck` | TypeScript 检查 |
 | `npm run build` | 生产构建 |
 | `npm run test` | Vitest 单元/组件测试 |
@@ -22,9 +22,9 @@ React + Vite + TypeScript。开发时将 `/api` 代理到后端（默认 `http:/
 
 未登录访问后台会跳转登录；非管理员访问 `/admin` 会回到 `/dashboard`。最终以 API 401/403 为准。
 
-## API 响应字段假设
+## API 契约（与后端对齐）
 
-> 仓库当前 **无** `feature/backend` 分支；以下与 `src/api/types.ts` 一致，供后端对齐。
+权威文档：仓库分支 `cursor/shortlink-backend-12e5` 下 **`backend/API.md`**（`feature/backend` 合并后即以此为准）。
 
 ### 通用错误
 
@@ -32,53 +32,61 @@ React + Vite + TypeScript。开发时将 `/api` 代理到后端（默认 `http:/
 { "error": "<code>", "message": "<说明>" }
 ```
 
-前端对 `email_reserved`、`slug_taken`、`slug_reserved`、`invalid_url`、`invalid_slug`、`invalid_expiry` 有专门展示。
+### 认证
 
-### `User`（注册/登录/me）
+`POST /api/auth/register`、`login` 成功体：
 
-```ts
-{ id: string; email: string; is_admin: boolean }
+```json
+{ "email": "user@example.com", "is_admin": false }
 ```
 
-会话：cookie（`credentials: 'include'`）。若后端使用 `role: "admin"` 而非 `is_admin`，需在集成时做一层映射。
+（无 `id` 字段。）会话为 HttpOnly Cookie，`fetch` 使用 `credentials: 'include'`。
 
-### `ShortLink`
+### 短链
 
-```ts
+创建 `POST /api/links`：
+
+```json
+{ "url": "https://…", "slug": "可选", "expires_at": "ISO 可选" }
+```
+
+列表 `GET /api/links` / 管理端 `GET /api/admin/links`：
+
+```json
 {
-  id: string
-  original_url: string
-  short_path: string   // 如 "/abc12XY"，前端用 location.origin 拼接
-  slug: string
-  status: "active" | "expired" | "disabled"
-  expires_at: string | null  // ISO 8601
-  created_at: string
-  owner_email?: string       // 管理端列表展示
-  click_count?: number
+  "links": [
+    {
+      "id": 1,
+      "slug": "MyLink",
+      "original_url": "https://…",
+      "status": "active|expired|disabled",
+      "expires_at": null,
+      "created_at": "…",
+      "updated_at": "…"
+    }
+  ]
 }
 ```
 
-创建 body（`POST /api/links`）：
+前端在 `mapLink` 中将 `id` 转为字符串，并用 `` `/${slug}` `` 作为 `short_path` 拼接站点 origin（契约未返回 `short_path`）。
 
-```ts
-{ original_url: string; slug?: string; expires_at?: string | null }
+统计 `GET /api/links/{id}/stats`：
+
+```json
+{
+  "days": [
+    { "date": "2026-01-01", "count": 0 }
+  ]
+}
 ```
 
-（若后端字段名为 `url`，集成时在 client 层改映射即可。）
+后端已补齐最近 30 个 Asia/Shanghai 自然日；客户端将 `count` 映射为图表用的 `clicks`，并在 mock 等不完整响应时由 `normalizeDailyStats` 补 0。
 
-### `GET /api/links/{id}/stats`
+### 管理端
 
-```ts
-{ daily: Array<{ date: string; clicks: number }> }
-```
+无 `owner_email` 字段；管理列表展示链接 `id`。禁用/解禁为 `POST /api/admin/links/{id}/disable|enable`。
 
-`date` 为 `YYYY-MM-DD`（Asia/Shanghai 日历日）。若不足 30 天，前端用 `normalizeDailyStats` 补 0。
-
-### 列表行为
-
-- `GET /api/links`：仅当前用户、未软删除的短链
-- `DELETE /api/links/{id}`：软删除
-- 管理端：`GET /api/admin/links`，`POST .../disable`，`POST .../enable`
+类型定义：`src/api/types.ts`，映射：`src/api/mappers.ts`。
 
 ## Mock 账号（mock-api）
 

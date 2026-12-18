@@ -14,7 +14,7 @@ const usersByEmail = new Map([
   [
     'admin@example.com',
     {
-      id: 'u-admin',
+      internalId: 1,
       email: 'admin@example.com',
       is_admin: true,
       password: 'admin123',
@@ -23,7 +23,7 @@ const usersByEmail = new Map([
   [
     'user@example.com',
     {
-      id: 'u-1',
+      internalId: 2,
       email: 'user@example.com',
       is_admin: false,
       password: 'user1234',
@@ -33,11 +33,9 @@ const usersByEmail = new Map([
 
 let links = [
   {
-    id: 'l1',
-    owner_id: 'u-1',
-    owner_email: 'user@example.com',
+    id: 1,
+    owner_id: 2,
     original_url: 'https://example.com/docs',
-    short_path: '/demo123',
     slug: 'demo123',
     status: 'active',
     expires_at: null,
@@ -45,11 +43,9 @@ let links = [
     deleted: false,
   },
   {
-    id: 'l2',
-    owner_id: 'u-1',
-    owner_email: 'user@example.com',
+    id: 2,
+    owner_id: 2,
     original_url: 'https://example.com/old',
-    short_path: '/expired1',
     slug: 'expired1',
     status: 'expired',
     expires_at: '2020-01-01T00:00:00.000Z',
@@ -100,11 +96,26 @@ function sessionUser(req) {
 
 function newSession(res, user) {
   const sid = `s_${Math.random().toString(36).slice(2)}`
-  sessions.set(sid, { cookie: sid, user: { id: user.id, email: user.email, is_admin: user.is_admin } })
+  sessions.set(sid, {
+    cookie: sid,
+    user: { email: user.email, is_admin: user.is_admin, internalId: user.internalId },
+  })
   res.setHeader(
     'Set-Cookie',
     `sid=${encodeURIComponent(sid)}; Path=/; HttpOnly; SameSite=Lax`,
   )
+}
+
+function toApiItem(link) {
+  return {
+    id: link.id,
+    slug: link.slug,
+    original_url: link.original_url,
+    status: link.status,
+    expires_at: link.expires_at,
+    created_at: link.created_at,
+    updated_at: link.updated_at ?? link.created_at,
+  }
 }
 
 function shanghaiDateDaysAgo(n) {
@@ -135,14 +146,14 @@ const server = http.createServer(async (req, res) => {
       return json(res, 409, { error: 'email_taken', message: '邮箱已注册' })
     }
     const user = {
-      id: `u_${Date.now()}`,
+      internalId: 1000 + usersByEmail.size,
       email,
       is_admin: false,
       password: body.password,
     }
     usersByEmail.set(email, user)
     newSession(res, user)
-    return json(res, 201, { id: user.id, email: user.email, is_admin: user.is_admin })
+    return json(res, 201, { email: user.email, is_admin: user.is_admin })
   }
 
   if (method === 'POST' && path === '/api/auth/login') {
@@ -153,7 +164,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 401, { error: 'unauthorized', message: '邮箱或密码错误' })
     }
     newSession(res, user)
-    return json(res, 200, { id: user.id, email: user.email, is_admin: user.is_admin })
+    return json(res, 200, { email: user.email, is_admin: user.is_admin })
   }
 
   if (method === 'POST' && path === '/api/auth/logout') {
@@ -166,14 +177,16 @@ const server = http.createServer(async (req, res) => {
   if (method === 'GET' && path === '/api/auth/me') {
     const user = sessionUser(req)
     if (!user) return json(res, 401, { error: 'unauthorized', message: '未登录' })
-    return json(res, 200, user)
+    return json(res, 200, { email: user.email, is_admin: user.is_admin })
   }
 
   if (method === 'GET' && path === '/api/links') {
     const user = sessionUser(req)
     if (!user) return json(res, 401, { error: 'unauthorized', message: '未登录' })
-    const list = links.filter((l) => l.owner_id === user.id && !l.deleted)
-    return json(res, 200, list)
+    const list = links
+      .filter((l) => l.owner_id === user.internalId && !l.deleted)
+      .map(toApiItem)
+    return json(res, 200, { links: list })
   }
 
   if (method === 'POST' && path === '/api/links') {
@@ -198,11 +211,9 @@ const server = http.createServer(async (req, res) => {
       slugInput ||
       Math.random().toString(36).slice(2, 9).replace(/[^a-z0-9]/gi, 'x').slice(0, 7)
     const link = {
-      id: `l_${Date.now()}`,
-      owner_id: user.id,
-      owner_email: user.email,
+      id: Date.now(),
+      owner_id: user.internalId,
       original_url,
-      short_path: `/${slug}`,
       slug,
       status: 'active',
       expires_at: body.expires_at ?? null,
@@ -210,7 +221,7 @@ const server = http.createServer(async (req, res) => {
       deleted: false,
     }
     links.push(link)
-    return json(res, 201, link)
+    return json(res, 201, toApiItem(link))
   }
 
   const deleteMatch = path.match(/^\/api\/links\/([^/]+)$/)
@@ -218,7 +229,7 @@ const server = http.createServer(async (req, res) => {
     const user = sessionUser(req)
     if (!user) return json(res, 401, { error: 'unauthorized', message: '未登录' })
     const id = deleteMatch[1]
-    const link = links.find((l) => l.id === id && l.owner_id === user.id)
+    const link = links.find((l) => String(l.id) === id && l.owner_id === user.internalId)
     if (link) link.deleted = true
     return json(res, 204, {})
   }
@@ -228,36 +239,36 @@ const server = http.createServer(async (req, res) => {
     const user = sessionUser(req)
     if (!user) return json(res, 401, { error: 'unauthorized', message: '未登录' })
     // 故意只返回部分天，便于前端补 0 逻辑在真实环境也可工作
-    const daily = [
-      { date: shanghaiDateDaysAgo(2), clicks: 5 },
-      { date: shanghaiDateDaysAgo(0), clicks: 12 },
+    const days = [
+      { date: shanghaiDateDaysAgo(2), count: 5 },
+      { date: shanghaiDateDaysAgo(0), count: 12 },
     ]
-    return json(res, 200, { daily })
+    return json(res, 200, { days })
   }
 
   if (method === 'GET' && path === '/api/admin/links') {
     const user = sessionUser(req)
     if (!user) return json(res, 401, { error: 'unauthorized', message: '未登录' })
     if (!user.is_admin) return json(res, 403, { error: 'forbidden', message: '需要管理员权限' })
-    return json(res, 200, links.filter((l) => !l.deleted))
+    return json(res, 200, { links: links.filter((l) => !l.deleted).map(toApiItem) })
   }
 
   const disableMatch = path.match(/^\/api\/admin\/links\/([^/]+)\/disable$/)
   if (method === 'POST' && disableMatch) {
     const user = sessionUser(req)
     if (!user?.is_admin) return json(res, 403, { error: 'forbidden', message: '需要管理员权限' })
-    const link = links.find((l) => l.id === disableMatch[1])
+    const link = links.find((l) => String(l.id) === disableMatch[1])
     if (link) link.status = 'disabled'
-    return json(res, 200, link)
+    return json(res, 200, link ? toApiItem(link) : null)
   }
 
   const enableMatch = path.match(/^\/api\/admin\/links\/([^/]+)\/enable$/)
   if (method === 'POST' && enableMatch) {
     const user = sessionUser(req)
     if (!user?.is_admin) return json(res, 403, { error: 'forbidden', message: '需要管理员权限' })
-    const link = links.find((l) => l.id === enableMatch[1])
+    const link = links.find((l) => String(l.id) === enableMatch[1])
     if (link) link.status = 'active'
-    return json(res, 200, link)
+    return json(res, 200, link ? toApiItem(link) : null)
   }
 
   json(res, 404, { error: 'not_found', message: 'Not found' })

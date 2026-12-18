@@ -50,7 +50,6 @@ describe('route guards', () => {
 
   it('blocks non-admin from admin route', async () => {
     vi.spyOn(client.api, 'me').mockResolvedValue({
-      id: 'u1',
       email: 'user@example.com',
       is_admin: false,
     })
@@ -77,7 +76,6 @@ describe('route guards', () => {
 
   it('allows admin into admin route', async () => {
     vi.spyOn(client.api, 'me').mockResolvedValue({
-      id: 'a1',
       email: 'admin@example.com',
       is_admin: true,
     })

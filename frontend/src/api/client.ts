@@ -1,9 +1,14 @@
 import { formatApiError } from './errors'
+import { mapLink, mapStats } from './mappers'
 import type {
   ApiErrorBody,
   CreateLinkRequest,
+  DailyClickStat,
   LinkStatsResponse,
+  LinksListResponse,
   ShortLink,
+  ShortLinkRaw,
+  StatsResponseRaw,
   User,
 } from './types'
 
@@ -75,34 +80,48 @@ export const api = {
     return request<User>('/api/auth/me')
   },
 
-  createLink(body: CreateLinkRequest): Promise<ShortLink> {
-    return request<ShortLink>('/api/links', {
+  async createLink(body: CreateLinkRequest): Promise<ShortLink> {
+    const raw = await request<ShortLinkRaw>('/api/links', {
       method: 'POST',
       body: JSON.stringify(body),
     })
+    return mapLink(raw)
   },
 
-  listMyLinks(): Promise<ShortLink[]> {
-    return request<ShortLink[]>('/api/links')
+  async listMyLinks(): Promise<ShortLink[]> {
+    const raw = await request<LinksListResponse | ShortLinkRaw[]>('/api/links')
+    const items = Array.isArray(raw) ? raw : (raw?.links ?? [])
+    return items.map(mapLink)
   },
 
   deleteLink(id: string): Promise<void> {
     return request<void>(`/api/links/${id}`, { method: 'DELETE' })
   },
 
-  linkStats(id: string): Promise<LinkStatsResponse> {
-    return request<LinkStatsResponse>(`/api/links/${id}/stats`)
+  async linkStats(id: string): Promise<LinkStatsResponse> {
+    const raw = await request<StatsResponseRaw | { daily: DailyClickStat[] }>(
+      `/api/links/${id}/stats`,
+    )
+    if (raw && 'daily' in raw && Array.isArray(raw.daily)) {
+      return { daily: raw.daily }
+    }
+    const daily = mapStats(raw as StatsResponseRaw)
+    return { daily }
   },
 
-  adminListLinks(): Promise<ShortLink[]> {
-    return request<ShortLink[]>('/api/admin/links')
+  async adminListLinks(): Promise<ShortLink[]> {
+    const raw = await request<LinksListResponse | ShortLinkRaw[]>('/api/admin/links')
+    const items = Array.isArray(raw) ? raw : (raw?.links ?? [])
+    return items.map(mapLink)
   },
 
-  adminDisableLink(id: string): Promise<ShortLink> {
-    return request<ShortLink>(`/api/admin/links/${id}/disable`, { method: 'POST' })
+  async adminDisableLink(id: string): Promise<ShortLink> {
+    const raw = await request<ShortLinkRaw>(`/api/admin/links/${id}/disable`, { method: 'POST' })
+    return mapLink(raw)
   },
 
-  adminEnableLink(id: string): Promise<ShortLink> {
-    return request<ShortLink>(`/api/admin/links/${id}/enable`, { method: 'POST' })
+  async adminEnableLink(id: string): Promise<ShortLink> {
+    const raw = await request<ShortLinkRaw>(`/api/admin/links/${id}/enable`, { method: 'POST' })
+    return mapLink(raw)
   },
 }

@@ -74,8 +74,8 @@ export function DashboardPage() {
     setCreateErrorCode(null)
     setCreating(true)
     try {
-      const body: { original_url: string; slug?: string; expires_at?: string | null } = {
-        original_url: originalUrl.trim(),
+      const body: { url: string; slug?: string; expires_at?: string | null } = {
+        url: originalUrl.trim(),
       }
       if (slug.trim()) body.slug = slug.trim()
       if (expiresAt) {
