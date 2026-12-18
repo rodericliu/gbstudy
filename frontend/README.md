@@ -1,6 +1,16 @@
 # 团队短链服务 — 前端
 
-React + Vite + TypeScript。开发时将 `/api` 代理到后端（默认 `http://127.0.0.1:3001`，可用环境变量 `VITE_API_PROXY_TARGET` 覆盖）。
+React + Vite + TypeScript。开发时将 `/api` 代理到本机 Go 后端（默认 `http://127.0.0.1:8080`，与 `backend` 的 `HTTP_ADDR` 一致）。
+
+联调真实后端时请设置 **`APP_BASE_URL`** 为浏览器地址栏中的页面来源（scheme + host + 端口必须一致），例如开发服务器用 `http://127.0.0.1:5173` 则 `APP_BASE_URL` 也须为 `http://127.0.0.1:5173`（`localhost` 与 `127.0.0.1` 视为不同源）。否则变更类 API 会因 CSRF 同源校验返回 403。生产由 Go 在同一端口提供前端构建产物时，应设 `APP_BASE_URL` 为对外站点 URL。
+
+开发服务器会将符合规则的 **`/{slug}`**（非 `/login`、`/dashboard`、`/admin` 等前端路由与保留字）反代到后端，因此在开发模式下列表里展示的 `http://127.0.0.1:5173/{slug}` 可直接点击跳转；仅 `/api` 走原有代理不足以处理短链。
+
+开发代理目标可用环境变量 **`VITE_API_PROXY_TARGET`** 覆盖，例如：
+
+```bash
+VITE_API_PROXY_TARGET=http://127.0.0.1:8080 npm run dev
+```
 
 与 Go 后端（默认 `:8080`）联调时，建议：
 
