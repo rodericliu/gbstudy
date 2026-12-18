@@ -1,85 +1,82 @@
-# 前端 × 真实 Go 后端联调记录
+# 前端 × 真实 Go 后端联调记录（修订）
 
-**分支：** `fix/frontend-integration`（基于 `main` @ 5caa402）  
-**环境：** Postgres 16、Redis、`backend` `:8080`，Vite dev `http://127.0.0.1:5173`  
+**分支：** `fix/frontend-integration`  
+**环境：** Postgres 16、Redis、Go `:8080`，Vite `http://127.0.0.1:5173`  
 **日期：** 2026-12-18  
 
-## 端口与代理
+## 1. 点击统计图
 
-| 项 | 结论 |
-|----|------|
-| `frontend/vite.config.ts` 默认代理目标 | 已由 `http://127.0.0.1:3001` 改为 **`http://127.0.0.1:8080`**（与 `HTTP_ADDR` 默认一致） |
-| `VITE_API_PROXY_TARGET` | 可覆盖；说明已写入 `frontend/README.md` |
-| `APP_BASE_URL` | 必须与浏览器地址栏 **完全一致**（含 `localhost` vs `127.0.0.1`）。开发联调使用 `APP_BASE_URL=http://127.0.0.1:5173` |
+**原因：** 截图脚本在 `useEffect` 拉取统计之后才用 `page.request` 打短链，且选中行未变化时不会重新请求；柱子高度为 0 时在 Recharts 中不可见。
 
-## CSRF / Cookie / 代理
+**处理：**
 
-- 浏览器经 Vite 代理访问 `/api` 时，`Origin: http://127.0.0.1:5173`；后端 `SameOrigin` 校验通过（在 `APP_BASE_URL` 匹配前提下）。
-- 无 `Origin` 的 `POST /api/links` → **403** `csrf` / `来源校验失败`（见 `integration-api-check.log`）。
-- 会话 Cookie `session`（HttpOnly, SameSite=Lax）在代理场景下注册/登录后 `GET /api/auth/me` 正常。
+- 前端：再次点击已选中的列表行会 **重新拉取统计**（`DashboardPage` `loadStatsFor`）。
+- 截图：创建 slug 后通过 **开发入口 URL**（`http://127.0.0.1:5173/{slug}`）连续请求 3 次（`maxRedirects: 0`），再双击列表行并等待柱形 `height > 2`。
 
-## API 联调结果（真实响应，摘自 `artifacts/integration-api-check.log`）
+**结果：** `05-dashboard-stats-chart.png` 在 **12-18（Asia/Shanghai）** 可见蓝色柱子（约 3 次点击）；`04-dashboard.png` 同步。
 
-| 场景 | HTTP | error / 表现 |
-|------|------|----------------|
-| 注册普通用户 | 201 | `email`, `is_admin:false` |
-| 注册 `rodericliu@gmail.com` | 409 | `email_reserved` / 该邮箱不可注册 |
-| 登录 | 200 | 用户体 + Set-Cookie |
-| `GET /api/auth/me`（已登录） | 200 | 当前用户 |
-| 创建自定义 slug | 201 | 返回 `id`、`slug` 等 |
-| slug 重复 | 409 | `slug_taken` |
-| slug `admin` | 400 | `slug_reserved` |
-| URL `not-a-url` | 400 | `invalid_url` |
-| slug `ab`（过短） | 400 | `invalid_slug` |
-| `expires_at` 过去 | 400 | `invalid_expiry` |
-| `GET /api/links` | 200 | `{ links: [...] }` |
-| 访问 `/{slug}` 产生点击 | 302 → 目标站 | 统计当日 `count:1`（Asia/Shanghai 30 天序列，其余日为 0） |
-| `DELETE /api/links/{id}` | 204 | — |
-| 未登录 `GET /api/links` | 401 | `unauthorized` |
-| 普通用户 `GET /api/admin/links` | 403 | `forbidden` |
-| 管理员 `GET /api/admin/links` | 200 | 全站列表 |
-| 管理员禁用 / 解禁 | 200 | `status: disabled` → `active` |
+## 2. 管理端禁用截图
 
-## 浏览器 UI（Vite + 真实后端）
+**原因：** 脚本等待按钮文案 `解禁`，实际 UI 为 **`解除禁用`**；禁用未等待 API 完成即截图。
 
-| 场景 | 观察 |
-|------|------|
-| 登录 / 注册页 | 正常渲染（截图 `01-login`、`02-register`） |
-| 保留邮箱注册 | 页面 `role=alert` 展示错误与 `email_reserved` 说明（`03-register-email-reserved`） |
-| 注册 → 个人后台 | 列表、创建短链、图表（`04-dashboard`、`05-dashboard-stats-chart`） |
-| 未登录访问 `/dashboard` | 重定向 `/login`（`07-dashboard-guard-login`） |
-| 非管理员访问 `/admin` | 重定向 `/dashboard`（脚本验证 URL） |
-| 管理员 `/admin` | 列表与禁用操作（`06-admin`、`08-admin-disabled`） |
-| 创建失败文案 | 前端 `DashboardPage` 对 `slug_taken`、`slug_reserved`、`invalid_*` 有错误码提示；本次 API 侧已全部验证，未再逐条截图失败表单 |
+**处理：** 点击「禁用」后等待 `/disable` 响应与 `.badge-disabled` /「解除禁用」按钮；截图 `08-admin-disabled.png`。再点「解除禁用」，等待「有效」，截图 `11-admin-reenabled.png`。
 
-## 同端口提供前端构建产物
+## 3. 短链跳转状态码（`integration-api-check.log` 第 12 步）
 
-**main 上 Go 后端尚未挂载 `dist` 静态资源**（`router.go` 仅有 `/api`、`/healthz`、`/{slug}`）。
+使用 `--max-redirs 0`，记录短链自身响应（不跟随目标站）：
 
-使用 `frontend/scripts/serve-same-port.mjs` 模拟目标拓扑：
+```
+HTTP/1.1 302 Found
+Location: https://example.com/target
+shortlink_status=302 location=https://example.com/target
+```
 
-- `http://127.0.0.1:9080` 提供 `dist` + SPA 回退（`/login`、`/register`、`/dashboard`、`/admin`）
-- `/api/*` 反代到 `:8080`
-- 符合 slug 规则的 `/{slug}` 反代到后端（短链跳转）
-- `APP_BASE_URL=http://127.0.0.1:9080` 时登录与后台正常（`09-prod-same-port-login`、`10-prod-same-port-dashboard`）
+（此前 `curl -L` 后的 404 来自 `example.com`，已修正脚本与 slug 每次运行唯一化。）
 
-**Vite 生产构建：** 未设置 `base`，资源为 `/assets/...`，与上述网关一致。前端路由与后端保留 slug（`login`、`admin`、`dashboard` 等）无冲突。
+## 4. 开发模式短链地址
 
-## 未改后端 / 遗留项
+**验证：** `http://127.0.0.1:5173/uiLink…` 经 Vite 中间件反代后端 → **302** `Location: https://example.com/integration-target`（截图脚本控制台输出）。
 
-- 后端未实现内嵌静态文件；生产需后续在 Go 侧接入或前置网关。
-- `APP_BASE_URL` 仅支持单一 origin，开发时须与 Vite 访问 host 对齐（运维/文档层面，非前端 defect）。
+**改动：** `vite.config.ts` 增加 `dev-short-link-proxy` 插件：仅将符合 `^[A-Za-z0-9_-]{4,32}$` 且非保留字、非 `/login` 等 SPA 路径的请求转到 `VITE_API_PROXY_TARGET`；`/api` 仍走原有代理。
 
-## 测试命令
+## 5. 同端口模拟（`serve-same-port.mjs` @ 9080）
+
+| 检查项 | 结果 |
+|--------|------|
+| 普通用户登录、列表有短链 | `10-prod-same-port-dashboard.png` |
+| 硬刷新 `/dashboard` | 正常 SPA |
+| 非管理员访问 `/admin` | 重定向 `/dashboard` |
+| `/{slug}` | **302** 到目标 URL（不经 SPA） |
+
+`APP_BASE_URL=http://127.0.0.1:9080` 联调同端口登录/写操作。
+
+## 端口 / 代理（摘要）
+
+- 默认 API 代理：`http://127.0.0.1:8080`
+- `APP_BASE_URL` 必须与浏览器 origin 完全一致（含 `127.0.0.1` vs `localhost`）
+
+## artifacts 安全
+
+已检索 `artifacts/`，**无**管理员明文密码或 bootstrap 文件内容。
+
+## 截图路径
+
+`artifacts/screenshots/integration/`：`01`–`11`（含 `08-admin-disabled`、`11-admin-reenabled`、`10-prod-same-port-dashboard` 普通用户有数据）。
+
+## 测试
 
 ```bash
 cd frontend && npm run typecheck && npm run test && npm run build
 ```
 
-结果：typecheck 通过；Vitest **12** 用例通过；build 成功。
+通过。
 
-## 截图路径
+## 复现截图 / 日志
 
-`artifacts/screenshots/integration/`：
+```bash
+# API 日志（后端 APP_BASE_URL=http://127.0.0.1:5173）
+INTEGRATION_ORIGIN=http://127.0.0.1:5173 frontend/scripts/integration-api-check.sh
 
-- `01-login.png` … `10-prod-same-port-dashboard.png`（不含管理员明文密码）
+# 截图（自动切换 5173 / 9080 后端）
+frontend/scripts/run-integration-capture.sh
+```
