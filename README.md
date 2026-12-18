@@ -12,7 +12,7 @@
 ## 测试环境（Docker Compose）
 
 ```bash
-cp compose.env.example compose.env   # 设置 IP_HMAC_KEY（勿提交）
+cp compose.env.example compose.env   # IP_HMAC_KEY 必填；测试站访问源可设 APP_BASE_URL（勿提交）
 docker compose up --build
 ```
 

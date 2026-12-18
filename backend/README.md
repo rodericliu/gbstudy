@@ -67,6 +67,7 @@ go run ./cmd/server
 ```bash
 cp compose.env.example compose.env
 # 在 compose.env 中设置 IP_HMAC_KEY（随机字符串，勿提交）
+# 测试站若不用 http://localhost:8080 访问，在同一文件设置 APP_BASE_URL（与浏览器地址栏一致）
 docker compose up --build
 ```
 
@@ -80,7 +81,7 @@ docker compose up --build
 
 1. **单独执行一次** `go run ./cmd/bootstrap-admin`（或 Compose 的 `migrate` 服务），再启动 `server`。引导会先校验密码文件路径可写，再写库；若写文件失败会回滚刚写入的哈希。
 2. **`APP_BASE_URL`** 必须与浏览器实际访问源完全一致（协议、主机、端口），供 CSRF `Origin`/`Referer` 校验。
-3. **测试/Compose 环境** 必须设置独立的 `IP_HMAC_KEY`（随机值，勿入库）；Compose 通过 `REQUIRE_IP_HMAC_KEY=true` 强制非空。
+3. **测试/Compose 环境** 必须设置独立的 `IP_HMAC_KEY`（随机值，勿入库）；Compose 通过 `REQUIRE_IP_HMAC_KEY=true` 强制非空。测试站的 **`APP_BASE_URL` 写在 `compose.env`**（由 `app` 的 `env_file` 注入；未设置时后端默认 `http://localhost:8080`）。
 4. 若 `rodericliu@gmail.com` 已是普通用户，引导 **退出码 1**（不提升权限）。
 
 ## 初始管理员（幂等）
