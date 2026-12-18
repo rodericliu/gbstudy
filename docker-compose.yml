@@ -1,4 +1,5 @@
 # 本地/CI 测试栈（非生产）。启动前复制 compose.env.example 为 compose.env 并填写 IP_HMAC_KEY。
+# Postgres/Redis 仅在 compose 网络内暴露，避免占用宿主机 5432/6379（与本机集成测试库冲突）。
 services:
   postgres:
     image: postgres:16-alpine
@@ -6,8 +7,6 @@ services:
       POSTGRES_USER: shortlink
       POSTGRES_PASSWORD: shortlink
       POSTGRES_DB: shortlink
-    ports:
-      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U shortlink -d shortlink"]
       interval: 3s
@@ -16,8 +15,6 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -31,6 +28,9 @@ services:
       target: backend
     environment:
       DATABASE_URL: postgres://shortlink:shortlink@postgres:5432/shortlink?sslmode=disable
+      ADMIN_PASSWORD_FILE: /app/.local/admin-bootstrap-password
+    volumes:
+      - ./backend/.local:/app/.local
     command: ["/app/bootstrap-admin"]
     depends_on:
       postgres:
@@ -50,6 +50,7 @@ services:
       APP_BASE_URL: http://localhost:8080
       FRONTEND_DIST: /app/frontend-dist
       TRUSTED_PROXIES: 127.0.0.1,::1
+      REQUIRE_IP_HMAC_KEY: "true"
     ports:
       - "8080:8080"
     depends_on:

@@ -13,7 +13,15 @@ import (
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
+// advisory lock id for serializing schema migrations across concurrent startups.
+const migrationAdvisoryLockKey int64 = 0x73686f72746c696e // "shortlin" as int64-ish constant
+
 func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
+	if _, err := pool.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationAdvisoryLockKey); err != nil {
+		return fmt.Errorf("migration lock: %w", err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, `SELECT pg_advisory_unlock($1)`, migrationAdvisoryLockKey) }()
+
 	_, err := pool.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version TEXT PRIMARY KEY,

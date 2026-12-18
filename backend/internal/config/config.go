@@ -20,18 +20,22 @@ type Config struct {
 	FrontendDist    string // Vite build output; empty disables static/SPA serving
 }
 
-func Load() Config {
+func Load() (Config, error) {
+	ipKey, err := loadIPHMACKey()
+	if err != nil {
+		return Config{}, err
+	}
 	c := Config{
 		Addr:        env("HTTP_ADDR", ":8080"),
 		DatabaseURL: env("DATABASE_URL", "postgres://shortlink:shortlink@localhost:5432/shortlink?sslmode=disable"),
 		RedisURL:    env("REDIS_URL", "redis://localhost:6379/0"),
 		SessionTTL:  envDuration("SESSION_TTL", 7*24*time.Hour),
-		IPHMACKey:   []byte(env("IP_HMAC_KEY", "dev-ip-hmac-key-change-in-production")),
+		IPHMACKey:   ipKey,
 		AppBaseURL:  env("APP_BASE_URL", "http://localhost:8080"),
 	}
 	c.TrustedProxies, c.TrustedProxyIPs = ParseTrusted(env("TRUSTED_PROXIES", "127.0.0.1,::1"))
 	c.FrontendDist = env("FRONTEND_DIST", "")
-	return c
+	return c, nil
 }
 
 // ParseTrusted splits TRUSTED_PROXIES-style config into CIDR nets and host IPs.
