@@ -70,7 +70,7 @@ cp compose.env.example compose.env
 docker compose up --build
 ```
 
-访问 `http://localhost:8080`（前端 + API）。`migrate` 服务执行一次 `bootstrap-admin`；初始密码写入宿主机 **`backend/.local/admin-bootstrap-password`**（卷挂载，`.gitignore`），不在日志中输出明文。
+访问 `http://localhost:8080`（前端 + API）。`migrate` 服务执行一次 `bootstrap-admin`；初始密码写入宿主机 **`backend/.local/admin-bootstrap-password`**（卷挂载，`.gitignore`），不在日志中输出明文。若该目录曾被容器以 root 创建，首次失败时请 `chown` 为当前用户后重跑 `migrate`。
 
 `compose.env` 缺失或 `IP_HMAC_KEY` 留空时，`app` 因 `REQUIRE_IP_HMAC_KEY=true` **启动失败**，不会使用开发默认密钥。
 
