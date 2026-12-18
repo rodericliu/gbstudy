@@ -1,0 +1,5 @@
+/backend/.local/
+*.exe
+*.test
+/backend/server
+/backend/bootstrap-admin
