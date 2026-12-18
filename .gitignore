@@ -3,3 +3,5 @@
 *.test
 /backend/server
 /backend/bootstrap-admin
+compose.env
+.env.local

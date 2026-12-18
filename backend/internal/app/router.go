@@ -13,8 +13,9 @@ import (
 	"github.com/rodericliu/gbstudy/backend/internal/config"
 	"github.com/rodericliu/gbstudy/backend/internal/handler"
 	"github.com/rodericliu/gbstudy/backend/internal/link"
-	"github.com/rodericliu/gbstudy/backend/internal/service"
 	"github.com/rodericliu/gbstudy/backend/internal/middleware"
+	"github.com/rodericliu/gbstudy/backend/internal/service"
+	"github.com/rodericliu/gbstudy/backend/internal/staticweb"
 	"github.com/rodericliu/gbstudy/backend/internal/user"
 )
 
@@ -45,8 +46,8 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, rdb *redis.Client) *Server
 	sess := middleware.Services{Config: cfg, Session: sessionLookup}
 
 	r := chi.NewRouter()
+	// 不使用 chi RealIP：它会在可信代理判断之前用 X-Forwarded-For 改写 RemoteAddr。
 	r.Use(chimw.RequestID)
-	r.Use(chimw.RealIP)
 	r.Use(chimw.Logger)
 	r.Use(chimw.Recoverer)
 	r.Use(middleware.Session(sess))
@@ -79,9 +80,32 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, rdb *redis.Client) *Server
 		})
 	})
 
+	static, _ := staticweb.New(cfg.FrontendDist)
+	if static != nil {
+		r.Get("/", static.ServeIndex)
+		r.Get("/login", static.ServeIndex)
+		r.Get("/register", static.ServeIndex)
+		r.Get("/dashboard", static.ServeIndex)
+		r.Get("/admin", static.ServeIndex)
+		r.Get("/favicon.svg", func(w http.ResponseWriter, req *http.Request) {
+			if !static.TryServeRootFile(w, req, "favicon.svg") {
+				http.NotFound(w, req)
+			}
+		})
+		r.Handle("/assets/*", static.AssetsHandler())
+	}
+
 	r.Get("/{slug}", func(w http.ResponseWriter, req *http.Request) {
-		redirH.ServeSlug(w, req, chi.URLParam(req, "slug"))
+		slug := chi.URLParam(req, "slug")
+		if static != nil && static.TryServeRootFile(w, req, slug) {
+			return
+		}
+		redirH.ServeSlug(w, req, slug)
 	})
+
+	if static != nil {
+		r.NotFound(static.NotFound)
+	}
 
 	return &Server{cfg: cfg, pool: pool, redis: rdb, router: r}
 }

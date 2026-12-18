@@ -51,6 +51,13 @@ func (s *Store) ByNormalizedEmail(ctx context.Context, normalized string) (User,
 	return u, err
 }
 
+func (s *Store) ClearPasswordHash(ctx context.Context, userID int64, hash string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE users SET password_hash = NULL, updated_at = NOW()
+		WHERE id = $1 AND password_hash = $2`, userID, hash)
+	return err
+}
+
 func (s *Store) SetPasswordHashIfEmpty(ctx context.Context, userID int64, hash string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE users SET password_hash = $2, updated_at = NOW()
