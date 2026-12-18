@@ -1,0 +1,61 @@
+# 本地/CI 测试栈（非生产）。启动前复制 compose.env.example 为 compose.env 并填写 IP_HMAC_KEY。
+# Postgres/Redis 仅在 compose 网络内暴露，避免占用宿主机 5432/6379（与本机集成测试库冲突）。
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shortlink
+      POSTGRES_PASSWORD: shortlink
+      POSTGRES_DB: shortlink
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shortlink -d shortlink"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend
+    environment:
+      DATABASE_URL: postgres://shortlink:shortlink@postgres:5432/shortlink?sslmode=disable
+      ADMIN_PASSWORD_FILE: /app/.local/admin-bootstrap-password
+    volumes:
+      - ./backend/.local:/app/.local
+    command: ["/app/bootstrap-admin"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    env_file:
+      - compose.env
+    environment:
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: postgres://shortlink:shortlink@postgres:5432/shortlink?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      FRONTEND_DIST: /app/frontend-dist
+      TRUSTED_PROXIES: 127.0.0.1,::1
+      REQUIRE_IP_HMAC_KEY: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
