@@ -38,10 +38,19 @@ async function main() {
   await page.getByRole('button', { name: '登录' }).click()
   await page.waitForURL('**/dashboard')
   await page.waitForLoadState('networkidle')
+  await page.getByRole('heading', { name: '短链列表' }).waitFor()
+  const firstRow = page.locator('.data-table tbody tr').first()
+  await firstRow.waitFor()
+  await firstRow.click()
+  await page.locator('.chart-card .recharts-bar').first().waitFor({ timeout: 15000 })
   await shot(page, '04-dashboard')
 
-  await page.waitForTimeout(500)
-  await shot(page, '05-dashboard-stats-chart')
+  const chart = page.locator('.chart-card')
+  await chart.waitFor()
+  await chart.screenshot({
+    path: path.join(OUT, '05-dashboard-stats-chart.png'),
+  })
+  console.log('saved', path.join(OUT, '05-dashboard-stats-chart.png'))
 
   await page.getByRole('button', { name: '退出' }).click()
   await page.waitForURL('**/login')
