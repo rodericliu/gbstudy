@@ -16,18 +16,33 @@ var migrationFS embed.FS
 // advisory lock id for serializing schema migrations across concurrent startups.
 const migrationAdvisoryLockKey int64 = 0x73686f72746c696e // "shortlin" as int64-ish constant
 
-func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
-	if _, err := pool.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationAdvisoryLockKey); err != nil {
+func RunMigrations(ctx context.Context, pool *pgxpool.Pool) (err error) {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("migration conn: %w", err)
+	}
+	defer conn.Release()
+
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationAdvisoryLockKey); err != nil {
 		return fmt.Errorf("migration lock: %w", err)
 	}
-	defer func() { _, _ = pool.Exec(ctx, `SELECT pg_advisory_unlock($1)`, migrationAdvisoryLockKey) }()
+	defer func() {
+		var unlocked bool
+		qerr := conn.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, migrationAdvisoryLockKey).Scan(&unlocked)
+		if qerr != nil {
+			err = fmt.Errorf("migration unlock: %w", qerr)
+			return
+		}
+		if !unlocked {
+			err = fmt.Errorf("migration unlock: lock was not held on this connection")
+		}
+	}()
 
-	_, err := pool.Exec(ctx, `
+	if _, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version TEXT PRIMARY KEY,
 			applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)`)
-	if err != nil {
+		)`); err != nil {
 		return fmt.Errorf("schema_migrations: %w", err)
 	}
 
@@ -45,7 +60,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 
 	for _, name := range names {
 		var exists bool
-		err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, name).Scan(&exists)
+		err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)`, name).Scan(&exists)
 		if err != nil {
 			return err
 		}
@@ -56,7 +71,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		tx, err := pool.Begin(ctx)
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
 		}
